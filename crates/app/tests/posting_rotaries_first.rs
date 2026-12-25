@@ -145,7 +145,18 @@ fn fluidnc_posts_a_generated_index_after_the_setup_states_its_swing_clearance() 
     posts_a_generated_index("FluidNC 4-axis", "FluidNC", "Z-1");
 }
 
+/// #4293: the Carvera post on the Air with the 4th axis module, the same generated slot. +A turns
+/// the part right-handed there, so the tool angle 30 is written A-30.
+#[test]
+fn carvera_posts_a_generated_index_after_the_setup_states_its_swing_clearance() {
+    posts_a_generated_index_as("Makera Carvera Air 4-axis", "Makera Carvera", "Z-5", "A-30");
+}
+
 fn posts_a_generated_index(machine: &str, post: &str, safe_z: &str) {
+    posts_a_generated_index_as(machine, post, safe_z, "A30");
+}
+
+fn posts_a_generated_index_as(machine: &str, post: &str, safe_z: &str, turn: &str) {
     use camcraft_app::commands::SetSetupNoseToAxis;
 
     let world = camcraft_app::world::new_world();
@@ -173,6 +184,6 @@ fn posts_a_generated_index(machine: &str, post: &str, safe_z: &str) {
     h.execute(&world, SetSetupNoseToAxis::new(&world, "Setup1", Some(250.0)).expect("test setup measurement"));
     let posted = posting::post_setup(&world, &out).expect("verified setup posts");
     let _ = std::fs::remove_file(out);
-    assert!(posted.program.contains(&format!("G53 G0 {safe_z}\nG0 A30\nG0 X")), "{}", posted.program);
+    assert!(posted.program.contains(&format!("G53 G0 {safe_z}\nG0 {turn}\nG0 X")), "{}", posted.program);
     assert!(posted.program.contains("G1 X") && posted.program.contains("F400"), "{}", posted.program);
 }

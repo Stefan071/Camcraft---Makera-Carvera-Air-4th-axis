@@ -56,6 +56,7 @@ fn every_shipped_machine_mounts_and_speaks_its_declaration() {
         ("Tormach 15LX Slant-PRO", Kind::Lathe),
         ("Makera Carvera", Kind::Mill),
         ("Makera Carvera Air", Kind::Mill),
+        ("Makera Carvera Air 4-axis", Kind::Mill),
         ("Makera Z1", Kind::Mill),
         ("Makera Z1 Pro", Kind::Mill),
         ("Sienci AltMill 2x4", Kind::Mill),

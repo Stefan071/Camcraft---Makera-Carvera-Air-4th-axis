@@ -1,4 +1,4 @@
-// Makera Carvera / Carvera Air 3-axis milling post (#707). Provenance:
+// Makera Carvera / Carvera Air milling post (#707). Provenance:
 // the words from the Carvera firmware's supported-codes tables (Makera's
 // Smoothieware-based firmware; the tables as documented at
 // carvera-community.gitbook.io, firmware -> supported commands -> GCodes
@@ -18,7 +18,9 @@
 // behavior only. The hook contract from Autodesk's published
 // post docs. No vendor post script text and no CAM post's output used;
 // original work. Structure follows our own tormach.cps; drilling as its
-// expanded chain follows our own heidenhain.cps.
+// expanded chain follows our own heidenhain.cps. The 4th axis (#4293) is
+// the shared law of our own rotary_a.rs; its sources are in
+// docs/decisions/4293-carvera-air-indexed-a.md.
 description = "Makera Carvera (3-axis mill, G21 only, M6 Tn auto tool change, drilling as plain moves, G2/G3 in G17/G18/G19)";
 vendor = "Camcraft";
 legal = "Original clean-room work; public documentation only";
@@ -36,6 +38,8 @@ coolantModes = true; // reads PARAM Coolant (#869): the op's ask is posted, or r
 // so emitting either would run straight into the next setup with no pause.
 // Without afterModes, the engine refuses AfterOperation and SetupChange
 // asks by name (directing multi-setup jobs to One file per setup).
+uprightReturn = true; // #4293: on a Carvera Air with the 4th axis module, every section starts with a machine-Z retract and an absolute index
+uprightReturnModel = "Makera Carvera Air 4-axis"; // the declaration holds on this machine model only
 programUnits = "mm"; // #902: millimetres only - the engine refuses an inch document by name
 endUnits = "note";   // #2189: mm-only firmware halts on G20; notes once when asked for inch
 explains = "paren"; // #1389: trailing RS-274 comments; shared helper guards their text
@@ -157,7 +161,9 @@ function writeHeaderExtras() {
 }
 function wo(letter, v, o) { return has(v) ? letter + fu(v - o) : ""; }  // axis word, origin-relative
 function arcWord(k, v) { return wo(k, v, k === "X" ? orgX : (k === "Y" ? orgY : orgZ)); }  // #3442: a position word as written, for arcFate
-function xyz(p) { return [wo("X", p.X, orgX), wo("Y", p.Y, orgY), wo("Z", p.Z, orgZ)]; }
+function xyz(p) {  // #4293: in the frame of the indexed A, when it is off 0
+  return ax.xyz(p) || [wo("X", p.X, orgX), wo("Y", p.Y, orgY), wo("Z", p.Z, orgZ)];
+}
 function msg(s) {  // counted warning where the host offers message()
   if (typeof message === "function") message(s); else writeln("(" + s + ")");
 }
@@ -187,9 +193,47 @@ function spindleStopped(what) {  // true: refused, nothing is posted
 var tiltRefused = false;  // one named refusal per program, not per line
 function tiltOk(p) {  // this post is 3-axis: a tilted record is refused
   if (!has(p.A)) return true;
-  if (!tiltRefused) { tiltRefused = true; msg("tilted move - the Carvera post is 3-axis (the 4th axis module is not supported yet)"); }
+  if (!tiltRefused) { tiltRefused = true; msg(ax.why() ? "tilted move - the Carvera post indexes one A about +X that turns the part; the A of this machine cannot be used: " + ax.why() : "tilted move - the Carvera post is 3-axis (the 4th axis module is not supported yet)"); }
   return false;
 }
+
+// ------------------------------------------------------ the 4th axis
+// #4293: on the machine model "Makera Carvera Air 4-axis" the A of the 4th
+// axis module is written, between the cuts only. The law and its refusals
+// are the shared prelude helper crates/post/src/post/rotary_a.rs, which
+// grbl.cps and fluidnc.cps call too. Two things are the Carvera's own: +A
+// turns the part right-handed about +X (sign_convention table_rh), and the
+// stock firmware handles no G93, so its F would be read as mm/min. On any
+// other machine, a stated A included, tiltOk judges a tilt as before.
+function partTurnsRh() {
+  var r = ((typeof machine !== "undefined" && machine && machine.rotaries) || [])[0];
+  return !!r && r.signConvention === "table_rh";
+}
+var ax = rotaryANew({
+  model: "Makera Carvera Air 4-axis", post: "Carvera",
+  notes: function () {
+    return [
+      "4TH AXIS OUTPUT NOT VERIFIED ON A MACHINE - AIR CUT FIRST",
+      "HOME FIRST - A0 = PART UPRIGHT, +A TURNS ITS " + (partTurnsRh() ? "+Y" : "-Y") + " FACE UP",
+      "CHECK THAT DIRECTION WITH G0 A90 BEFORE THE FIRST CUT",
+      "WORK ZERO: Y0 Z0 ON THE A CENTERLINE",
+      "A TRAVEL CHECK ASSUMES A WORK OFFSET A0",  // the post cannot see the offset
+    ];
+  },
+  cutNotes: [],
+  tableRh: true,
+  noTurnInCut: "a cut that turns A - the stock Makera firmware has no inverse-time feed (G93), so the Carvera post turns A between cuts only",
+  block: block, note: note, len: fu, feed: ff,
+  refuse: function (s) { msg(coolantWho() + s); },
+  tiltOk: tiltOk,
+  safeZ: function () {
+    var m = typeof machine !== "undefined" ? machine : null;
+    return m && has(m.safeRetractZ) ? Number(m.safeRetractZ) : null;
+  },
+  inch: function () { return false; },  // mm only (programUnits)
+  origin: function () { return [orgX, orgY, orgZ]; },
+  lostXY: function () { xyUnknown = true; },  // the turned frame has its own X Y
+});
 
 // The machine file's coolant list (#869): the op's ask is the code the
 // machine states for it - the Carvera's air blast is its `Air` entry (M7
@@ -313,6 +357,7 @@ function toolNote() {
 function onOpen() {
   var nm = (typeof machine !== "undefined" && machine.name) || "CAMCRAFT";
   note(clean(nm) || "CAMCRAFT");
+  ax.notes();
   invertedNotes();
   writeHeaderExtras();
   block(["G21", "G17", "G90", "G94"]);
@@ -352,6 +397,7 @@ function onParameter(name, value) {
   if (name === "SmoothingMode") { smoothMode = String(value || ""); return; }
   if (name === "Coolant") { coolantAsk = String(value || "flood"); return; }
   if (name === "OperationName") coolantOp = String(value || "");
+  if (ax.param(name, value)) return;  // #4293
   commentParam(name, value);
   if (name === "WorkOffset" && value) wcsWord = offsetWord(value);
   else if (name === "OriginX" && has(value)) orgX = Number(value);
@@ -443,6 +489,7 @@ function endPreamble() {
   owedDwell();
   restorePlane();
   sectionOpen = false;
+  ax.sectionEnd();           // #4293: the next section states its own angle
   smoothOff();
   if (coolant) block(["M9"]);
   coolant = "";
@@ -495,6 +542,7 @@ function traverseZ(z) {
 function xyFirst(x, y, z) {
   if (!xyUnknown || !has(x) || !has(y)) return true;
   traversedAt = null;
+  if (ax.traverse(x, y, z)) { xyUnknown = false; return true; }  // #4293: at the machine Z where A was turned
   var tz = traverseZ(z);
   if (tz === null) {
     if (!traverseRefused) {
@@ -511,6 +559,8 @@ function xyFirst(x, y, z) {
 }
 function startXY(p) {  // false: refused (#1682), the caller writes nothing
   if (!xyUnknown) return true;
+  var began = ax.start(p);   // #4293: null when this section indexes no A
+  if (began !== null) { if (began) xyUnknown = false; return began; }
   var ok = (has(p.StartX) && has(p.StartY)) ? xyFirst(p.StartX, p.StartY, p.StartZ) : xyFirst(p.X, p.Y, p.Z);
   if (!ok) return false;
   // #1616: not when the stated traverse height already is it.
@@ -523,26 +573,31 @@ function startXY(p) {  // false: refused (#1682), the caller writes nothing
 
 function onRapid() {
   startPreamble();
-  if (!tiltOk(properties)) return;
+  if (!ax.before(properties, "")) return;
+  if (ax.rapid(properties)) return;
   if (!xyFirst(properties.X, properties.Y, properties.Z)) return;  // #1682: refused - the move is not written
   block(["G0"].concat(xyz(properties)));
 }
 function onLinear() {
   startPreamble();
-  if (!tiltOk(properties)) return;
+  if (!ax.before(properties, "")) return;
   if (spindleStopped("feed move G1")) return;
+  if (!ax.feed(properties)) return;
   if (!startXY(properties)) return;  // #1682: refused - the move is not written
   block(["G1"].concat(xyz(properties), [fw(properties.FeedRate)]));
   dwellAtBottom(properties.Z);
 }
 function onCircular() {
   startPreamble();
+  // #4293: an arc that turns A is refused, also one too short to be written.
+  if (ax.turning() && !ax.before(properties, "arc")) return;
   // #3442: an arc whose written ends coincide is no arc block (arcFate, PRELUDE).
   var fate = arcFate(arcWord, arcIncOf(fu));  // #3474: I J K are increments from the start
   if (fate !== "arc") { if (fate === "linear") onLinear(); return; }
-  if (!tiltOk(properties)) return;
+  if (!ax.before(properties, "arc")) return;
   if (spindleStopped("arc move " + (properties.CircularDirection === "CW" ? "G2" : "G3"))) return;
   var p = properties;
+  if (!ax.feed(p)) return;
   if (!startXY(p)) return;  // #1682: refused - the move is not written
   block([
     planeWord(planeOf(p)),
@@ -564,6 +619,7 @@ var DWELL_TOL = 1e-6;
 function onCycle() {
   startPreamble();
   owedDwell();
+  if (ax.cycleRefused()) return;
   var p = properties;
   if (p.CycleType === "BORE") {
     msg(coolantWho() + "bore (G86) requires a spindle stop before rapid retract - expanded boring is not supported by this post; refused, not posted");

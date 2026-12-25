@@ -20,6 +20,7 @@ mod ac_trunnion_pass_entry;
 mod ac_trunnion_pass_gates;
 mod ac_trunnion_path_safety;
 mod cold_start; // a machinist's tool change and restart rules for a trunnion mill (coldStart, toolChangeXY)
+mod carvera_a; // #4293: the Carvera post indexes the A of the Air's 4th axis module
 mod doosan_lone_x_sign;
 mod g93_feed;
 mod fluidnc_a; // #8076: the FluidNC post writes the same A, line for line

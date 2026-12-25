@@ -35,7 +35,7 @@ or machine configuration. Check its travel, tools and clearance before use.
 | FluidNC | `fluidnc.cps` | FluidNC; not verified on a machine | `fluidnc-3040.mch` (typical 3040 router values; confirm them for your machine), `fluidnc-4axis.mch` (an A axis; an example to fill in) |
 | Grbl 1.1 Laser | `grbl-laser.cps` | Grbl 1.1 laser mode; not verified on a control | `grbl-laser.mch` |
 | Doosan DNM | `doosan-dnm.cps` | Fanuc 0i/31i-M on Doosan DNM | `doosan-dnm-3axis.mch`, `doosan-dnm.mch` |
-| Makera Carvera | `carvera.cps` | Makera Carvera | `makera-carvera.mch`, `makera-carvera-air.mch`, `makera-z1.mch`, `makera-z1-pro.mch` |
+| Makera Carvera | `carvera.cps` | Makera Carvera | `makera-carvera.mch`, `makera-carvera-air.mch`, `makera-carvera-air-4axis.mch` (with the 4th axis module; not verified on a machine), `makera-z1.mch`, `makera-z1-pro.mch` |
 | Mach4 | `mach4.cps` | Mach4 Mill | None dedicated |
 | RichAuto DSP A11 | `richauto.cps` | RichAuto DSP A11 router | None dedicated |
 | Mach3 | `mach3.cps` | Mach3 Mill | Mach3-era templates: `tormach-pcnc770.mch`, `tormach-pcnc770-s3.mch`, `tormach-pcnc1100-s1.mch`, `tormach-pcnc1100-s2.mch`, `tormach-pcnc1100-s3.mch`; select the post manually and check the installed control |
@@ -343,6 +343,18 @@ path in the label. Check this path when two scripts have similar names.
   index across the +/-180 seam turns the long way, close to a full turn, at the
   safe Z: the part and the fixture must clear that whole swing there. This
   output is not verified on a machine: run an air cut first.
+- **Carvera Air A axis:** for the machine model "Makera Carvera Air 4-axis"
+  only (`makera-carvera-air-4axis.mch`; keep that name when you change the
+  file), the Makera Carvera post turns A for a tilted operation and between
+  the cuts of a rotary operation: Z to the `safe_retract` height, then `G0 A`
+  alone. A cut that turns A is refused by name, because the stock Makera
+  firmware has no `G93`. Before the first program, home the machine and send
+  `G0 A90` by hand: the back (+Y) face must come up. If the front face comes
+  up, set `sign_convention` of the A axis to `tool_rh`. State the measured
+  nose to axis distance on each setup, and put Y0 Z0 on the A centerline. An
+  arc or a drill cycle on a turned side, a B or C tilt, an angle past the A
+  travel and a setup that turns the part are refused by name. This output is
+  not verified on a machine: run an air cut first.
 - **Tormach indexed A:** after an index, a section that does not state its
   first A angle is refused, unless the section declares fixed vertical
   milling.

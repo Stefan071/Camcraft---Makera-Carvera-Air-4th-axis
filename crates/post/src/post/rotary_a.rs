@@ -8,7 +8,8 @@
 //! grbl.cps (slices 1 and 2 of #8076) and moved here when fluidnc.cps got
 //! the same output. No firmware source was read. The decisions are
 //! `docs/decisions/8076-grbl-indexed-a.md`, `8076-grbl-a-turning.md` and
-//! `8076-fluidnc-a.md`.
+//! `8076-fluidnc-a.md`. The part-turning sign and the refusal of a turning cut
+//! are the Carvera's (`4293-carvera-air-indexed-a.md`).
 //!
 //! The helper writes the blocks of the axis (`G53 G0 Z`, `G0 A`, the way
 //! back down, `G93 G1 .. F`, `G94`) through the script's own `block`, and
@@ -47,6 +48,10 @@
 //!   script's own writers, `tiltOk(p)` its judgment on any other machine,
 //!   `inch()` and `origin()` its unit and work offset. `lostXY()` is told that
 //!   the turned frame has its own X Y.
+//! - two optional keys: `tableRh: true` also takes an A that turns the part
+//!   right-handed (`sign_convention` table_rh) and writes minus the tool angle;
+//!   `noTurnInCut` is the refusal of a post whose control has no G93. `notes`
+//!   can be a function, for a note that depends on the machine file.
 //! - `onOpen`: `ax.notes()`. `onParameter`: `if (ax.param(name, value))
 //!   return;`. The section's end: `ax.sectionEnd()`.
 //! - each motion: `if (!ax.before(p, what)) return;` (`what` names a record
@@ -87,6 +92,8 @@ function rotaryANew(h) {
   }
   function w(letter, v) { return has(v) ? letter + h.len(v) : ""; }
   function fa(v) { return trim(Number(v).toFixed(3)); }  // degrees, never scaled
+  // The A word of a tool angle: minus it where +A turns the part right-handed.
+  function word(a) { return aAxis && aAxis.table ? -a : a; }
   function aRotary() {
     if (aAxis !== undefined) return aAxis;
     aAxis = null;
@@ -96,10 +103,10 @@ function rotaryANew(h) {
     if (rs.length !== 1 || String(r.name || "").toUpperCase() !== "A") aWhy = "the machine does not state one rotary, an A";
     else if (!(d[0] > 0) || Math.abs(d[1]) > A_EPS || Math.abs(d[2]) > A_EPS) aWhy = "its axis is not +X";
     else if (r.turnsPart !== true) aWhy = "it does not turn the part";
-    else if (r.signConvention !== "tool_rh") aWhy = "its sign convention is " + r.signConvention + ", not tool_rh";
+    else if (r.signConvention !== "tool_rh" && !(h.tableRh === true && r.signConvention === "table_rh")) aWhy = "its sign convention is " + r.signConvention + ", not tool_rh";
     else if (r.rollover === true) aWhy = "it rolls over";
     else if (r.parent || r.pivot || r.offset || r.zeroOffset || m.rtcp) aWhy = "it states a parent, a pivot, an offset or RTCP";
-    else aAxis = { travel: r.travel };
+    else aAxis = { travel: r.travel, table: r.signConvention === "table_rh" };
     return aAxis;
   }
   function aRefuse(s) {
@@ -158,13 +165,14 @@ function rotaryANew(h) {
     var z = h.safeZ();
     if (z === null) return aRefuse("the machine states no safe Z - A turns only at the Z axis's safe_retract (machine coordinates) of a machine that homes");
     h.block(["G53", "G0", "Z" + h.len(z)]);
-    h.block(["G0", "A" + fa(a)]);
+    h.block(["G0", "A" + fa(word(a))]);
     aSection = a;
     h.lostXY();
     return true;
   }
   function travelOk(a, more) {
     var t = aRotary().travel;
+    a = word(a);           // the travel is the machine's own
     if (!t || !has(t[0]) || !has(t[1])) return aRefuse("the machine states no A travel - the post cannot check A" + fa(a));
     if (a < t[0] || a > t[1]) return aRefuse("A" + fa(a) + " is outside the stated A travel " + fa(t[0]) + " to " + fa(t[1]) + more);
     return true;
@@ -182,7 +190,7 @@ function rotaryANew(h) {
   }
   function notes() {  // the header, only on a machine this post indexes
     if (aRotary() === null) return;
-    var said = h.notes;
+    var said = typeof h.notes === "function" ? h.notes() : h.notes;
     if (typeof programTurnsInCut !== "undefined" && programTurnsInCut) said = said.concat(h.cutNotes);
     for (var i = 0; i < said.length; i++) h.note(said[i]);
   }
@@ -228,7 +236,7 @@ function rotaryANew(h) {
     if (aTurn === null) { land(); return false; }
     if (!travelOk(aTurn.index, "")) return true;
     if (aloft === null) h.block(["G53", "G0", "Z" + h.len(h.safeZ())]);
-    h.block(["G0", "A" + fa(aTurn.index)]);
+    h.block(["G0", "A" + fa(word(aTurn.index))]);
     aSection = aTurn.index;
     aloft = [p.X, p.Y, p.Z];
     return true;
@@ -298,6 +306,7 @@ function rotaryANew(h) {
     return true;
   }
   function turnFeed(p) {
+    if (h.noTurnInCut) return aRefuse(h.noTurnInCut);
     var f = Number(p.FeedRate), a0 = aSection, a1 = aTurn.cut, u = h.inch() ? 25.4 : 1;
     if (!(f > 0)) return aRefuse("a feed that turns A has no feed rate");
     if (Math.abs(a1 - a0) > 179.999) return aRefuse("a feed that turns A by a half turn in one move - its direction is not stated");
@@ -318,7 +327,7 @@ function rotaryANew(h) {
         var F = Math.floor(f / L * 1000 + 1e-9) / 1000;
         if (!(F > 0) || !isFinite(F)) return aRefuse("a feed that turns A would take over 1000 minutes - its G93 F cannot be written");
         if (!rateOk(d, F, f)) return false;
-        lines.push(["G1", "X" + t[0], "Y" + t[1], "Z" + t[2], "A" + t[3], "F" + trim(F.toFixed(3))]);
+        lines.push(["G1", "X" + t[0], "Y" + t[1], "Z" + t[2], "A" + fa(word(at[3])), "F" + trim(F.toFixed(3))]);
       }
       from = at;
     }

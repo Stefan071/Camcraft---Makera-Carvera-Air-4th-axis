@@ -23,6 +23,12 @@ fn tilted_a_path() -> Toolpath {
     Toolpath::new(upright_path().moves.iter().map(|m| m.with_axis(lean)).collect())
 }
 
+/// The section with its coolant off: the Carvera Air lists no flood, which a dump asks for.
+fn dry(mut records: Vec<cnc::Record>) -> Vec<cnc::Record> {
+    records.insert(0, cnc::Record::Param { name: "Coolant".into(), value: json!("off") });
+    records
+}
+
 fn accepts_tilted(cps: &str, mch: &Value, stream: &str, opts: &Value) -> bool {
     engine::run_with(cps, mch, stream, opts).is_ok_and(|out| out.warnings.is_empty() && !out.program.is_empty())
 }
@@ -43,6 +49,7 @@ pub(super) fn assert_each_shipped_rotary_post_declares_upright_after_tilt() {
 
     let b_stream = cnc::serialize(&dump_of(&tilted_path(), "LeanB", 1));
     let a_stream = cnc::serialize(&dump_of(&tilted_a_path(), "LeanA", 1));
+    let dry_a_stream = cnc::serialize(&dry(dump_of(&tilted_a_path(), "LeanA", 1)));
     let brake = json!({ "rotaryBrake": true });
     let empty = json!({});
 
@@ -55,6 +62,7 @@ pub(super) fn assert_each_shipped_rotary_post_declares_upright_after_tilt() {
         ("grblhal-4axis", parse_machine("assets/machines/grblhal-4axis.mch"), &a_stream, &empty),
         ("grbl-4axis", parse_machine("assets/machines/grbl-4axis.mch"), &a_stream, &empty),
         ("fluidnc-4axis", parse_machine("assets/machines/fluidnc-4axis.mch"), &a_stream, &empty),
+        ("carvera-4axis", parse_machine("assets/machines/makera-carvera-air-4axis.mch"), &dry_a_stream, &empty),
         ("doosan-4axis", parse_machine("assets/machines/doosan-dnm.mch"), &a_stream, &brake),
     ];
 
@@ -108,6 +116,18 @@ fn grbl_states_upright_after_an_indexed_section() {
 #[test]
 fn fluidnc_states_upright_after_an_indexed_section() {
     states_upright("fluidnc");
+}
+
+/// #4293: the same for the Carvera post on the Air with the 4th axis module.
+#[test]
+fn carvera_states_upright_after_an_indexed_section() {
+    let m = parse_machine("assets/machines/makera-carvera-air-4axis.mch");
+    let mut r = dry(dump_of(&tilted_a_path(), "Lean1", 1));
+    let mut flat = dry(dump_of(&upright_path(), "Flat2", 1));
+    post::set_section_mode(&mut flat, post::SectionMode::ThreeAxis);
+    r.extend(flat);
+    let out = engine::run(&read("assets/posts/carvera.cps"), &m, &cnc::serialize(&r)).expect("carvera posts");
+    assert_returns("carvera", &out, 'A', "tool 1");
 }
 
 fn states_upright(stem: &str) {
