@@ -72,10 +72,15 @@ cut. Without it the refusal stays.
 - *Still to test on a machine:* the time of a long `G93` cut against its
   stated time, and the joint between a move of A alone and a move with X.
 
-**Not verified: only a bench test can settle it.** Nothing here ran on a
+**Seen on a machine (2026-12-27).** A Carvera Air with the module, its chuck on
+the left, and Community firmware 2.3.1c. `G0 A90`, `G0 A0` and `G0 A10` were
+sent by hand, with a line drawn on the back (+Y) of a bar at A0. At A90 the
+line was on top, and the bar came back to the same place. So `table_rh` holds.
+The angle was judged from a video, not measured.
+
+**Not verified: only a bench test can settle it.** No posted program ran on a
 machine.
 
-- `G0 A90` brings the +Y face up, by 90 degrees.
 - Machine Z -5 is clear of the part, the chuck and the tailstock.
 - The module holds its angle during a cut.
 - What `M6` and the tool setter do near the module. A stands at the angle of
