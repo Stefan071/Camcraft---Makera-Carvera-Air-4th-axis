@@ -50,8 +50,9 @@
 //!   the turned frame has its own X Y.
 //! - two optional keys: `tableRh: true` also takes an A that turns the part
 //!   right-handed (`sign_convention` table_rh) and writes minus the tool angle;
-//!   `noTurnInCut` is the refusal of a post whose control has no G93. `notes`
-//!   can be a function, for a note that depends on the machine file.
+//!   `noTurnInCut` is the refusal of a post whose control has no G93, or a
+//!   function that returns it, "" where the control has G93. `notes` can be a
+//!   function too, for a note that depends on the machine file.
 //! - `onOpen`: `ax.notes()`. `onParameter`: `if (ax.param(name, value))
 //!   return;`. The section's end: `ax.sectionEnd()`.
 //! - each motion: `if (!ax.before(p, what)) return;` (`what` names a record
@@ -188,10 +189,11 @@ function rotaryANew(h) {
     var q = turnedTip(p.X, p.Y, p.Z);
     return [w("X", q[0]), w("Y", q[1]), w("Z", q[2])];
   }
+  function noTurn() { return typeof h.noTurnInCut === "function" ? h.noTurnInCut() : h.noTurnInCut || ""; }
   function notes() {  // the header, only on a machine this post indexes
     if (aRotary() === null) return;
     var said = typeof h.notes === "function" ? h.notes() : h.notes;
-    if (typeof programTurnsInCut !== "undefined" && programTurnsInCut) said = said.concat(h.cutNotes);
+    if (typeof programTurnsInCut !== "undefined" && programTurnsInCut && !noTurn()) said = said.concat(h.cutNotes);
     for (var i = 0; i < said.length; i++) h.note(said[i]);
   }
   function param(name, value) {  // true: a PARAM of this axis only
@@ -306,7 +308,8 @@ function rotaryANew(h) {
     return true;
   }
   function turnFeed(p) {
-    if (h.noTurnInCut) return aRefuse(h.noTurnInCut);
+    var no = noTurn();
+    if (no) return aRefuse(no);
     var f = Number(p.FeedRate), a0 = aSection, a1 = aTurn.cut, u = h.inch() ? 25.4 : 1;
     if (!(f > 0)) return aRefuse("a feed that turns A has no feed rate");
     if (Math.abs(a1 - a0) > 179.999) return aRefuse("a feed that turns A by a half turn in one move - its direction is not stated");

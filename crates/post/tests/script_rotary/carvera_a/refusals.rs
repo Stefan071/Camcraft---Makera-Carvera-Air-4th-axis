@@ -41,7 +41,7 @@ fn arc(mut r: cnc::Record) -> cnc::Record {
 /// The stock firmware reads the F of an unknown G93 as mm/min: a turning cut is never written.
 #[test]
 fn a_cut_that_turns_a_is_refused_by_name() {
-    let why = "operation Op: a cut that turns A - the stock Makera firmware has no inverse-time feed (G93), so the Carvera post turns A between cuts only";
+    let why = "operation Op: a cut that turns A - the stock Makera firmware has no inverse-time feed (G93). With Community firmware 2.1.0c or later, turn on the post option Turn A during cuts (G93)";
     refused(&four(), then(TURNS, vec![on(Feed, 5.0, 20.0, 15.0)]), why, 1);
     let out = post(&four(), &turning());
     assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
@@ -75,7 +75,7 @@ fn an_indexed_operation_refuses_by_name_what_it_cannot_write() {
 /// The travel is of the word that the machine reads: tool angle 90 is A-90 here.
 #[test]
 fn the_travel_is_checked_on_the_written_a() {
-    let one_way = four_with(r#""min": -180.0, "max": 180.0"#, r#""min": -10.0, "max": 180.0"#);
+    let one_way = four_with(r#""min": -7200.0, "max": 7200.0"#, r#""min": -10.0, "max": 180.0"#);
     refused(&one_way, side("Op", 90.0), "A-90 is outside the stated A travel -10 to 180", 0);
     let out = post(&one_way, &side("Op", -90.0));
     assert!(out.warnings.is_empty() && words(&out.program, 'A') == ["A90"], "{:?}\n{}", out.warnings, out.program);

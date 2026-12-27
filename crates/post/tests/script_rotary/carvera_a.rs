@@ -1,6 +1,7 @@
 //! #4293: on the machine model "Makera Carvera Air 4-axis" the Carvera post indexes the A of the 4th
 //! axis module: Z to the machine's safe height, `G0 A..` alone, then the 3-axis moves in the turned
-//! frame. A turns between the cuts only: the stock firmware has no G93. +A turns the part, not the
+//! frame. A turns between the cuts only, unless the post option says that the firmware has G93
+//! (`turning_cut`): the stock firmware has none. +A turns the part, not the
 //! tool, right-handed about +X (`sign_convention` table_rh), so the written A is minus the tool angle.
 //! Every other machine file keeps the 3-axis output and both of its refusals.
 //!
@@ -14,6 +15,7 @@
 //! camcraft_post::post::rotary_a, camcraft_post::post::upright_after_tilt, camcraft_post::post::engine.
 
 mod refusals; // one pin per named refusal
+mod turning_cut; // the G93 cut of the Community firmware, on its post option
 
 use super::grbl_indexed_a::{face, mirrored, param, section, side, words, ORG};
 use super::grbl_turning_a::{between, on, turning, TURNS};
@@ -56,7 +58,11 @@ fn dry(records: &[cnc::Record]) -> Vec<cnc::Record> {
 }
 
 fn post(mch: &Value, records: &[cnc::Record]) -> engine::PostOutput {
-    engine::run_with(POST, mch, &cnc::serialize(&dry(records)), &json!({})).expect("the post runs")
+    post_with(mch, records, &json!({}))
+}
+
+fn post_with(mch: &Value, records: &[cnc::Record], options: &Value) -> engine::PostOutput {
+    engine::run_with(POST, mch, &cnc::serialize(&dry(records)), options).expect("the post runs")
 }
 
 /// The blocks of a program: every line that is no comment.
@@ -172,7 +178,7 @@ fn an_upright_program_on_the_4_axis_file_cuts_what_the_3_axis_file_cuts() {
 fn the_machine_file_says_what_the_owner_must_check() {
     let v: Value = serde_json::from_str(FOUR).expect("JSON");
     let said = v["general"]["description"].as_str().expect("a description");
-    for part in ["Keep the model name", "send G0 A90 by hand", "set sign_convention to tool_rh", "never turns A during a cut", "nose to axis distance", "assumes an A offset of 0", "turns the long way", "not verified on a machine"] {
+    for part in ["Keep the model name", "send G0 A90 by hand", "set sign_convention to tool_rh", "Turn A during cuts", "nose to axis distance", "assumes an A offset of 0", "turns the long way", "not verified on a machine"] {
         assert!(said.contains(part), "{part:?} in {said}");
     }
 }

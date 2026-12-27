@@ -347,8 +347,10 @@ path in the label. Check this path when two scripts have similar names.
   only (`makera-carvera-air-4axis.mch`; keep that name when you change the
   file), the Makera Carvera post turns A for a tilted operation and between
   the cuts of a rotary operation: Z to the `safe_retract` height, then `G0 A`
-  alone. A cut that turns A is refused by name, because the stock Makera
-  firmware has no `G93`. Before the first program, home the machine and send
+  alone. A cut that turns A needs `G93`, which the stock Makera firmware does
+  not have: it is refused by name, unless you turn on the post option **Turn A
+  during cuts (G93)**. Turn it on only for Carvera Community firmware 2.1.0c or
+  later. Send `version` to read the version. Before the first program, home the machine and send
   `G0 A90` by hand: the back (+Y) face must come up. If the front face comes
   up, set `sign_convention` of the A axis to `tool_rh`. State the measured
   nose to axis distance on each setup, and put Y0 Z0 on the A centerline. An

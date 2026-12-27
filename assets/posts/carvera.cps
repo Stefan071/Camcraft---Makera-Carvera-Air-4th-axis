@@ -64,6 +64,8 @@ declaredOptions = {
   writeMachine: { type: "boolean", title: "Write machine header", group: "Header & comments", description: "Emit a comment naming the machine in the header", default: false },
   writeToolList: { type: "boolean", title: "Write tool list", group: "Header & comments", description: "Emit a summary comment per tool at program start", default: false },
   writeVersion: { type: "boolean", title: "Write post version", group: "Header & comments", description: "Emit post version metadata comment in the header", default: false },
+  // #4293: off, because the stock Makera firmware reads the F of a G93 line as mm/min
+  turnInCut: { type: "boolean", title: "Turn A during cuts (G93)", group: "4th axis", description: "Carvera Air with the 4th axis module. Needs Community firmware 2.1.0c or later: the stock Makera firmware has no G93 and would cut at a wrong feed", default: false },
   // No optionalStop (M1) option (#7930): stock Carvera firmware ignores M1.
 };
 
@@ -199,11 +201,13 @@ function tiltOk(p) {  // this post is 3-axis: a tilted record is refused
 
 // ------------------------------------------------------ the 4th axis
 // #4293: on the machine model "Makera Carvera Air 4-axis" the A of the 4th
-// axis module is written, between the cuts only. The law and its refusals
+// axis module is written, between the cuts and, with the post option
+// turnInCut, in a cut (G93). The law and its refusals
 // are the shared prelude helper crates/post/src/post/rotary_a.rs, which
 // grbl.cps and fluidnc.cps call too. Two things are the Carvera's own: +A
-// turns the part right-handed about +X (sign_convention table_rh), and the
-// stock firmware handles no G93, so its F would be read as mm/min. On any
+// turns the part right-handed about +X (sign_convention table_rh), and only
+// the Community firmware has G93 (from 2.1.0c). The stock firmware would read
+// its F as mm/min, so a cut that turns A is refused without the option. On any
 // other machine, a stated A included, tiltOk judges a tilt as before.
 function partTurnsRh() {
   var r = ((typeof machine !== "undefined" && machine && machine.rotaries) || [])[0];
@@ -220,9 +224,14 @@ var ax = rotaryANew({
       "A TRAVEL CHECK ASSUMES A WORK OFFSET A0",  // the post cannot see the offset
     ];
   },
-  cutNotes: [],
+  cutNotes: [  // for a program that turns A in a cut
+    "A TURNS DURING A CUT: G93 INVERSE TIME, F ON EACH G1, THEN G94",
+    "THE FIRMWARE MUST HAVE G93: COMMUNITY 2.1.0C OR LATER",
+  ],
   tableRh: true,
-  noTurnInCut: "a cut that turns A - the stock Makera firmware has no inverse-time feed (G93), so the Carvera post turns A between cuts only",
+  noTurnInCut: function () {
+    return optBool("turnInCut", false) ? "" : "a cut that turns A - the stock Makera firmware has no inverse-time feed (G93). With Community firmware 2.1.0c or later, turn on the post option Turn A during cuts (G93)";
+  },
   block: block, note: note, len: fu, feed: ff,
   refuse: function (s) { msg(coolantWho() + s); },
   tiltOk: tiltOk,
